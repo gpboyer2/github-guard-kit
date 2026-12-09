@@ -16,7 +16,6 @@ const AUDIT = args.includes('--audit');
 const WITH_CHECKS = args.includes('--with-checks');
 const ALL_PUBLIC = args.includes('--all-public');
 const OWNER = process.env.GUARD_OWNER || 'gpboyer2';
-const RULESET_NAME = 'guard-baseline';
 
 const USAGE = `guard-kit — 给一批 GitHub 仓库套合并门禁
 
@@ -36,70 +35,20 @@ const USAGE = `guard-kit — 给一批 GitHub 仓库套合并门禁
 `;
 if (args.includes('--help') || args.includes('-h')) { console.log(USAGE); process.exit(0); }
 
-import { ghJson, ghPost, ghPut, ghPutField } from './lib/gh.mjs';
+import { ghJson } from './lib/gh.mjs';
 import { buildTemplates } from './lib/templates.mjs';
+import { hasCustomGuard, ensureFiles } from './lib/files.mjs';
+import { rulesetBody, getRuleset, auditRepo, upsertRuleset, setEnforcement } from './lib/ruleset.mjs';
+import { parseTargets } from './lib/targets.mjs';
 
 const { FILES } = buildTemplates(OWNER);
 
 
-function rulesetBody(ownerId) {
-  const rules = [
-    { type: 'pull_request', parameters: { required_approving_review_count: 1, dismiss_stale_reviews_on_push: true, require_code_owner_review: true, require_last_push_approval: false, required_review_thread_resolution: true, allowed_merge_methods: ['squash'] } },
-    { type: 'deletion' },
-    { type: 'non_fast_forward' },
-  ];
-  if (WITH_CHECKS) rules.push({ type: 'required_status_checks', parameters: { strict_required_status_checks_policy: false, required_status_checks: [{ context: 'PR Guard / pr-guard' }] } });
-  return { name: RULESET_NAME, target: 'branch', enforcement: 'active', conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } }, bypass_actors: ownerId ? [{ actor_id: ownerId, actor_type: 'User', bypass_mode: 'pull_request' }] : [], rules };
-}
 
-function parseTargets() {
-  if (ALL_PUBLIC) return ghJson('user/repos?per_page=100&affiliation=owner').filter((r) => !r.fork && !r.archived && !r.private).map((r) => r.full_name);
-  const repos = [];
-  const i = args.indexOf('--repos');
-  if (i >= 0) repos.push(...(args[i + 1] || '').split(',').map((s) => s.trim()).filter(Boolean));
-  for (const a of args) {
-    const m = a.match(/github\.com[/:]([^/]+)\/([^/#?]+)/);
-    if (m) repos.push(`${m[1]}/${m[2].replace(/\.git$/, '')}`);
-  }
-  return [...new Set(repos)];
-}
 
-const getRuleset = (full) => {
-  try {
-    const s = ghJson(`repos/${full}/rulesets`).find((x) => x.name === RULESET_NAME);
-    return s ? ghJson(`repos/${full}/rulesets/${s.id}`) : null;
-  } catch { return null; }
-};
-const fileExists = (full, p) => { try { execFileSync('gh', ['api', `repos/${full}/contents/${p}`], { stdio: 'ignore' }); return true; } catch { return false; } };
-const hasCustomGuard = (full) => fileExists(full, '.github/workflows/guard.yml') && fileExists(full, 'scripts/ci/guard.mjs');
 
-function audit(full, info) {
-  const drift = [];
-  const rs = getRuleset(full);
-  if (!rs) drift.push('ruleset 缺失');
-  else {
-    if (rs.enforcement !== 'active') drift.push('ruleset 未启用');
-    const pr = (rs.rules || []).find((r) => r.type === 'pull_request');
-    if (!pr) drift.push('缺 pull_request 规则');
-    else {
-      const methods = pr.parameters?.allowed_merge_methods || [];
-      if (!(methods.length === 1 && methods[0] === 'squash')) drift.push('未限制为 squash-only：' + (methods.join(',') || '空'));
-      if ((pr.parameters?.required_approving_review_count || 0) < 1) drift.push('未要求 approval');
-      if (!pr.parameters?.require_code_owner_review) drift.push('未要求 Code Owner review');
-    }
-    if (!(rs.rules || []).some((r) => r.type === 'deletion')) drift.push('未禁删分支');
-    if (!(rs.rules || []).some((r) => r.type === 'non_fast_forward')) drift.push('未禁 force push');
-    if (WITH_CHECKS && !(rs.rules || []).some((r) => r.type === 'required_status_checks')) drift.push('缺 required check');
-  }
-  const custom = hasCustomGuard(full);
-  for (const [p] of FILES) {
-    if (custom && (p.endsWith('pr-guard.yml') || p.endsWith('guard.mjs'))) continue;
-    if (!fileExists(full, p)) drift.push('缺文件 ' + p);
-  }
-  return drift;
-}
 
-const targets = parseTargets();
+const targets = parseTargets({ args, allPublic: ALL_PUBLIC });
 if (!targets.length) { console.error('没有目标仓库。用 --all-public / --repos a,b / 仓库链接'); process.exit(1); }
 let ownerId = null;
 try { ownerId = Number(execFileSync('gh', ['api', 'user', '--jq', '.id'], { encoding: 'utf8' }).trim()); } catch {}
@@ -112,7 +61,7 @@ for (const full of targets) {
   if (info.fork || info.archived) { console.log(`- ${full}: 跳过（fork/archived）`); continue; }
   planned++;
   const rs = getRuleset(full);
-  const drift = audit(full, info);
+  const drift = auditRepo(full, { withChecks: WITH_CHECKS, files: FILES, ruleset: rs });
   if (AUDIT) {
     if (!drift.length) { console.log(`✔ ${full}`); continue; }
     bad++;
@@ -126,20 +75,24 @@ for (const full of targets) {
     if (!APPLY) continue;
   }
 
-  // 有漂移且要修：先禁用（若有），补文件，再 upsert 并启用
-  if (rs) { try { ghPutField(`repos/${full}/rulesets/${rs.id}`, 'enforcement', 'disabled'); } catch {} }
-  const custom = hasCustomGuard(full);
-  for (const [p, content] of FILES) {
-    if (custom && (p.endsWith('pr-guard.yml') || p.endsWith('guard.mjs'))) continue;
-    if (fileExists(full, p)) continue;
-    try { ghPut(`repos/${full}/contents/${p}`, { message: 'chore(guard): 补合并门禁与贡献说明', content: Buffer.from(content, 'utf8').toString('base64') }); console.log(`    ✔ 新增 ${p}`); }
-    catch (e) { console.log(`    ✘ ${p}: ${String(e.stderr || e.message).slice(0, 120)}`); }
-  }
+  // 有漂移且要修：先禁用（若有），补文件，再 upsert；无论成败都恢复 active
+  if (rs) { try { setEnforcement(full, rs.id, 'disabled'); } catch {} }
+  let failed = false;
   try {
-    if (rs) ghPut(`repos/${full}/rulesets/${rs.id}`, rulesetBody(ownerId));
-    else ghPost(`repos/${full}/rulesets`, rulesetBody(ownerId));
+    const custom = hasCustomGuard(full);
+    for (const p of ensureFiles(full, FILES, custom)) console.log(`    ✔ 新增 ${p}`);
+    upsertRuleset(full, rs, rulesetBody({ ownerId, withChecks: WITH_CHECKS }));
     console.log('    ✔ ruleset 已更新为 squash-only');
-  } catch (e) { console.log(`    ✘ ruleset: ${String(e.stderr || e.message).slice(0, 160)}`); }
+  } catch (e) {
+    failed = true;
+    console.log(`    ✘ ${String(e.stderr || e.message).slice(0, 160)}`);
+  } finally {
+    if (rs) {
+      try { setEnforcement(full, rs.id, 'active'); }
+      catch (e) { console.log(`    ✘ 恢复 ruleset 失败：${String(e.stderr || e.message).slice(0, 120)}`); }
+    }
+  }
+  if (failed) bad++;
 }
 console.log(`\n共 ${planned} 个仓库${AUDIT ? '（审计）' : APPLY ? '（已执行）' : '（未改动，加 --apply 才写入）'}`);
 if (AUDIT && bad) process.exit(1);
