@@ -34,6 +34,9 @@ node guard-kit.mjs --all-public --apply
 # 连 required check 一起加
 node guard-kit.mjs --all-public --apply --with-checks
 
+# 检查漂移：ruleset/文件被删或改坏
+node guard-kit.mjs --all-public --audit --with-checks
+
 # 只弄指定仓库，或直接贴链接
 node guard-kit.mjs --repos gpboyer2/a,gpboyer2/b --apply
 node guard-kit.mjs https://github.com/gpboyer2/a --apply
@@ -41,9 +44,10 @@ node guard-kit.mjs https://github.com/gpboyer2/a --apply
 
 给每个仓库加什么：
 
-- ruleset：必须走 PR、禁 force push、禁删分支、1 个 approval、Code Owner review；
+- ruleset：必须走 PR、**只允许 Squash**、禁 force push、禁删分支、1 个 approval、Code Owner review；
 - `.github/workflows/pr-guard.yml` + `.github/guard/guard.mjs`：删文件 / 改版本 / 标题 / 越界检查；
-- `.github/CODEOWNERS`：核心文件归仓库所有者。
+- `.github/CODEOWNERS`：核心文件归仓库所有者；
+- `CONTRIBUTING.md` + PR 模板：提前告诉贡献者只能改 `plugins/examples/docs`、别碰版本号。
 
 ## 要求
 
@@ -57,6 +61,7 @@ node guard-kit.mjs https://github.com/gpboyer2/a --apply
 - 个人账号没有组织级规则，**新仓库不会自动继承**，新建后重跑一次即可。
 - 想「以后全自动」：转 Organization，用 Org Rulesets 或 safe-settings / Allstar。
 - 默认不带 required check；确认 Actions 正常后再加 `--with-checks`，避免把仓库锁死。
+- 定期跑 `--audit`：ruleset/工作流被删会表现为「required check 永远缺失、PR 合不了」，审计能提前发现。
 
 ## 许可证
 
