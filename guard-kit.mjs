@@ -9,6 +9,11 @@
  *   node guard-kit.mjs --all-public --audit [--with-checks]   # 只检查漂移
  */
 import { execFileSync } from 'node:child_process';
+import { ghJson } from './lib/gh.mjs';
+import { buildTemplates } from './lib/templates.mjs';
+import { hasCustomGuard, ensureFiles } from './lib/files.mjs';
+import { rulesetBody, getRuleset, auditRepo, upsertRuleset, setEnforcement } from './lib/ruleset.mjs';
+import { parseTargets } from './lib/targets.mjs';
 
 const args = process.argv.slice(2);
 const APPLY = args.includes('--apply');
@@ -35,18 +40,7 @@ const USAGE = `guard-kit — 给一批 GitHub 仓库套合并门禁
 `;
 if (args.includes('--help') || args.includes('-h')) { console.log(USAGE); process.exit(0); }
 
-import { ghJson } from './lib/gh.mjs';
-import { buildTemplates } from './lib/templates.mjs';
-import { hasCustomGuard, ensureFiles } from './lib/files.mjs';
-import { rulesetBody, getRuleset, auditRepo, upsertRuleset, setEnforcement } from './lib/ruleset.mjs';
-import { parseTargets } from './lib/targets.mjs';
-
 const { FILES } = buildTemplates(OWNER);
-
-
-
-
-
 
 const targets = parseTargets({ args, allPublic: ALL_PUBLIC });
 if (!targets.length) { console.error('没有目标仓库。用 --all-public / --repos a,b / 仓库链接'); process.exit(1); }
