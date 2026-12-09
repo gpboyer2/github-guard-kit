@@ -1,0 +1,63 @@
+# GitHub Guard Kit
+
+给一批 GitHub 仓库一键套上「合并门禁」：不许直推、不许 force push、不许删功能、不许偷偷升版本、PR 标题乱写也过不了。给仓库链接就行，一条命令批量。
+
+![Node](https://img.shields.io/badge/Node-%3E%3D18-3c873a) ![License](https://img.shields.io/badge/license-MIT-blue) ![GitHub CLI](https://img.shields.io/badge/gh-required-24292f)
+
+## 亮点
+
+- **一条命令套一批**：`--all-public` 扫你名下公开仓库，或直接贴仓库链接。
+- **合并前硬门禁**：删文件、改版本号、PR 标题乱写、外部越界改核心，CI 直接红；红灯合不了。
+- **变更影响先摆出来**：每个 PR 自动贴「改了几个文件、删了什么、版本变没变」。
+- **默认 dry-run**：先看会改哪些仓库，确认了再加 `--apply`。
+- **不把自己锁死**：owner 保留「仅 PR 合并」的 bypass，自己的 PR 还能合。
+
+## 安装
+
+需要 Node 18+ 和已登录的 [GitHub CLI](https://cli.github.com/)。
+
+```bash
+gh auth login
+git clone https://github.com/gpboyer2/github-guard-kit.git
+cd github-guard-kit
+```
+
+## 使用
+
+```bash
+# 先看计划，不改任何东西
+node guard-kit.mjs --all-public
+
+# 确认后实装（ruleset + guard + CODEOWNERS）
+node guard-kit.mjs --all-public --apply
+
+# 连 required check 一起加
+node guard-kit.mjs --all-public --apply --with-checks
+
+# 只弄指定仓库，或直接贴链接
+node guard-kit.mjs --repos gpboyer2/a,gpboyer2/b --apply
+node guard-kit.mjs https://github.com/gpboyer2/a --apply
+```
+
+给每个仓库加什么：
+
+- ruleset：必须走 PR、禁 force push、禁删分支、1 个 approval、Code Owner review；
+- `.github/workflows/pr-guard.yml` + `.github/guard/guard.mjs`：删文件 / 改版本 / 标题 / 越界检查；
+- `.github/CODEOWNERS`：核心文件归仓库所有者。
+
+## 要求
+
+- Node 18+
+- `gh` 已登录，且对目标仓库有 admin 权限
+- 仓库已启用 GitHub Actions（`--with-checks` 时需要）
+- fork / archived 仓库会自动跳过
+
+## 注意
+
+- 个人账号没有组织级规则，**新仓库不会自动继承**，新建后重跑一次即可。
+- 想「以后全自动」：转 Organization，用 Org Rulesets 或 safe-settings / Allstar。
+- 默认不带 required check；确认 Actions 正常后再加 `--with-checks`，避免把仓库锁死。
+
+## 许可证
+
+MIT
