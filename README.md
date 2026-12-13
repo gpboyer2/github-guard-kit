@@ -7,7 +7,7 @@
 ## 亮点
 
 - **一条命令套一批**：`--all-public` 扫你名下公开仓库，或直接贴仓库链接。
-- **合并前硬门禁**：删文件、改版本号、PR 标题乱写、多提交却照抄单条 commit 标题、外部越界改核心，CI 直接红；红灯合不了。
+- **合并前硬门禁**：分支名乱起、删文件、改版本号、PR 标题乱写、多提交却照抄单条 commit 标题、外部越界改核心，CI 直接红；红灯合不了。
 - **变更影响先摆出来**：每个 PR 自动贴「改了几个文件、删了什么、版本变没变」。
 - **默认 dry-run**：先看会改哪些仓库，确认了再加 `--apply`。
 - **不把自己锁死**：owner 保留「仅 PR 合并」的 bypass，自己的 PR 还能合。
@@ -45,9 +45,18 @@ node guard-kit.mjs https://github.com/gpboyer2/a --apply
 给每个仓库加什么：
 
 - ruleset：必须走 PR、**只允许 Squash**、禁 force push、禁删分支、1 个 approval、Code Owner review；
-- `.github/workflows/pr-guard.yml` + `.github/guard/guard.mjs`：删文件 / 改版本 / 标题 / 越界检查；
+- `.github/workflows/pr-guard.yml` + `.github/guard/guard.mjs`：分支名 / 删文件 / 改版本 / 标题 / 越界检查；
 - `.github/CODEOWNERS`：核心文件归仓库所有者；
-- `CONTRIBUTING.md` + PR 模板：提前告诉贡献者只能改 `plugins/examples/docs`、别碰版本号。
+- `CONTRIBUTING.md` + PR 模板：提前告诉贡献者只能改 `plugins/examples/docs`、别碰版本号、按规范起分支名。
+
+## 命名规范
+
+所有对外标识共用一套 type 词表：`feat|fix|refactor|docs|chore|test|perf|build|ci|style|hotfix|revert`
+
+- **分支名**：`<type>/<issue>-<slug>` 或 `<type>/<slug>`，slug 为全小写 kebab、2–50 字符；例 `feat/123-login-oauth`、`refactor/spec-arch-lib-utils`。
+  - 长驻分支（main / dev / develop …）与机器人分支（release-please / dependabot / renovate）免检；维护者可加 label `allow-branch-name` 放行特例。
+- **PR 标题 / commit**：`type(scope): 摘要`，Squash 合并后成为最终 commit。
+- **发布 tag**：`v<semver>`（如 `v1.4.2`）。
 
 ## 要求
 
