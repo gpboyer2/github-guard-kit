@@ -10,9 +10,10 @@
  */
 import { execFileSync } from 'node:child_process';
 import { ghJson } from './lib/gh.mjs';
+import { DEFAULT_OWNER } from './lib/utils/constants.mjs';
 import { buildTemplates } from './lib/templates.mjs';
 import { hasCustomGuard, syncFiles } from './lib/files.mjs';
-import { rulesetBody, getRuleset, auditRepo, upsertRuleset, setEnforcement } from './lib/ruleset.mjs';
+import { rulesetBody, getRuleset, auditRepo, upsertRuleset, updateRulesetSafely } from './lib/ruleset.mjs';
 import { parseTargets } from './lib/targets.mjs';
 
 const args = process.argv.slice(2);
@@ -20,7 +21,7 @@ const APPLY = args.includes('--apply');
 const AUDIT = args.includes('--audit');
 const WITH_CHECKS = args.includes('--with-checks');
 const ALL_PUBLIC = args.includes('--all-public');
-const OWNER = process.env.GUARD_OWNER || 'gpboyer2';
+const OWNER = DEFAULT_OWNER;
 
 const USAGE = `guard-kit — 给一批 GitHub 仓库套合并门禁
 
@@ -73,24 +74,18 @@ for (const full of targets) {
     if (!APPLY) continue;
   }
 
-  // 有漂移且要修：先禁用（若有），补文件，再 upsert；无论成败都恢复 active
-  if (rs) { try { setEnforcement(full, rs.id, 'disabled'); } catch {} }
-  let failed = false;
-  try {
+  // 有漂移且要修：规则集模块负责临时禁用与恢复 active，这里只做业务动作
+  const body = rulesetBody({ ownerId, withChecks: WITH_CHECKS });
+  const error = updateRulesetSafely(full, rs, () => {
     const custom = hasCustomGuard(full);
     for (const p of syncFiles(full, FILES, custom)) console.log(`    ✔ ${p}`);
-    upsertRuleset(full, rs, rulesetBody({ ownerId, withChecks: WITH_CHECKS }));
+    upsertRuleset(full, rs, body);
     console.log('    ✔ ruleset 已更新为 squash-only');
-  } catch (e) {
-    failed = true;
-    console.log(`    ✘ ${String(e.stderr || e.message).slice(0, 160)}`);
-  } finally {
-    if (rs) {
-      try { setEnforcement(full, rs.id, 'active'); }
-      catch (e) { console.log(`    ✘ 恢复 ruleset 失败：${String(e.stderr || e.message).slice(0, 120)}`); }
-    }
+  });
+  if (error) {
+    bad++;
+    console.log(`    ✘ ${String(error.stderr || error.message).slice(0, 160)}`);
   }
-  if (failed) bad++;
 }
 console.log(`\n共 ${planned} 个仓库${AUDIT ? '（审计）' : APPLY ? '（已执行）' : '（未改动，加 --apply 才写入）'}`);
 if (AUDIT && bad) process.exit(1);
