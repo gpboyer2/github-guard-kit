@@ -59,7 +59,7 @@ for (const full of targets) {
   if (info.fork || info.archived) { console.log(`- ${full}: 跳过（fork/archived）`); continue; }
   planned++;
   const rs = getRuleset(full);
-  const drift = auditRepo(full, { withChecks: WITH_CHECKS, files: FILES, ruleset: rs });
+  const drift = auditRepo(full, { withChecks: WITH_CHECKS, files: FILES, ruleset: rs, ownerId });
   if (AUDIT) {
     if (!drift.length) { console.log(`✔ ${full}`); continue; }
     bad++;

@@ -10,7 +10,7 @@
 - **合并前硬门禁**：分支名乱起、删文件、改版本号、PR 标题乱写、多提交却照抄单条 commit 标题、外部越界改核心，CI 直接红；红灯合不了。
 - **变更影响先摆出来**：每个 PR 自动贴「改了几个文件、删了什么、版本变没变」。
 - **默认 dry-run**：先看会改哪些仓库，确认了再加 `--apply`。
-- **不把自己锁死**：owner 保留「仅 PR 合并」的 bypass，自己的 PR 还能合。
+- **管理员可直推**：owner（管理员）对默认分支保留 `bypass_mode=always`，自己的提交可直接推送，不必提 PR；外部贡献者仍必须走 PR + 过门禁。
 
 ## 安装
 
@@ -44,7 +44,7 @@ node guard-kit.mjs https://github.com/gpboyer2/a --apply
 
 给每个仓库加什么：
 
-- ruleset：必须走 PR、**只允许 Squash**、禁 force push、禁删分支、1 个 approval、Code Owner review；
+- ruleset：必须走 PR、**只允许 Squash**、禁 force push、禁删分支、1 个 approval、Code Owner review；owner（管理员）保留 `bypass_mode=always`，可直接推送、无需 PR；
 - `.github/workflows/pr-guard.yml` + `.github/guard/guard.mjs`：分支名 / 删文件 / 改版本 / 标题 / 越界检查；
 - `.github/CODEOWNERS`：核心文件归仓库所有者；
 - `CONTRIBUTING.md` + PR 模板：提前告诉贡献者只能改 `plugins/examples/docs`、别碰版本号、按规范起分支名。
@@ -70,7 +70,8 @@ node guard-kit.mjs https://github.com/gpboyer2/a --apply
 - 个人账号没有组织级规则，**新仓库不会自动继承**，新建后重跑一次即可。
 - 想「以后全自动」：转 Organization，用 Org Rulesets 或 safe-settings / Allstar。
 - 默认不带 required check；确认 Actions 正常后再加 `--with-checks`，避免把仓库锁死。
-- 定期跑 `--audit`：ruleset/工作流被删会表现为「required check 永远缺失、PR 合不了」，审计能提前发现。
+- 定期跑 `--audit`：ruleset/工作流被删会表现为「required check 永远缺失、PR 合不了」，审计能提前发现；也会检测管理员直推豁免（`bypass_mode=always`）是否还在、被降级回 `pull_request` 就报漂移。
+- GitHub ruleset 的 bypass 是**整条规则集级别**生效，无法只豁免「必须 PR」一条：管理员被放行直推后，同样不受「禁 force push / 禁删分支」约束。个人账号下 owner 即管理员。
 
 ## 许可证
 
